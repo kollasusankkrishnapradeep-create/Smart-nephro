@@ -1,0 +1,112 @@
+from google.colab import files
+import os, zipfile
+
+print("C:/Users/DELL/Downloads/CT-KIDNEY-DATASET-SMALL.zip")
+uploaded = files.upload()  # choose your dataset zip file
+
+zip_name = list(uploaded.keys())[0]
+extract_path = "/content/kidney_dataset"
+with zipfile.ZipFile(zip_name, 'r') as zip_ref:
+    zip_ref.extractall(extract_path)
+print("✅ Dataset unzipped successfully!")
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import tensorflow as tf
+from tensorflow.keras import layers, models
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from sklearn.metrics import classification_report, confusion_matrix
+def find_dataset_root(base_path):
+    for root, dirs, files in os.walk(base_path):
+        if set(['Cyst','Normal','Stone','Tumor']).issubset(set(dirs)):
+            return root
+    return base_path
+
+DATASET_PATH = find_dataset_root(extract_path)
+print("C:/Users/DELL/Downloads/CT-KIDNEY-DATASET-SMALL", DATASET_PATH)
+
+IMG_SIZE = 128
+BATCH_SIZE = 32
+CLASS_NAMES = ["Cyst", "Normal", "Stone", "Tumor"]
+datagen = ImageDataGenerator(
+    rescale=1./255,
+    validation_split=0.2
+)
+
+train_gen = datagen.flow_from_directory(
+    DATASET_PATH,
+    target_size=(IMG_SIZE, IMG_SIZE),
+    batch_size=BATCH_SIZE,
+    class_mode="sparse",
+    subset="training"
+)
+
+val_gen = datagen.flow_from_directory(
+    DATASET_PATH,
+    target_size=(IMG_SIZE, IMG_SIZE),
+    batch_size=BATCH_SIZE,
+    class_mode="sparse",
+    subset="validation"
+)
+model = models.Sequential([
+    layers.Conv2D(32, (3,3), activation='relu', input_shape=(IMG_SIZE, IMG_SIZE, 3)),
+    layers.MaxPooling2D(2,2),
+    layers.Conv2D(64, (3,3), activation='relu'),
+    layers.MaxPooling2D(2,2),
+    layers.Flatten(),
+    layers.Dense(128, activation='relu'),
+    layers.Dropout(0.3),
+    layers.Dense(len(CLASS_NAMES), activation='softmax')
+])
+
+model.compile(optimizer='adam',
+              loss='sparse_categorical_crossentropy',
+              metrics=['accuracy'])
+print("\n🧠 Training Smart Nephro CNN Model...")
+history = model.fit(train_gen, validation_data=val_gen, epochs=10, verbose=1)
+plt.figure(figsize=(10,4))
+plt.subplot(1,2,1)
+plt.plot(history.history['accuracy'], label='Train Acc')
+plt.plot(history.history['val_accuracy'], label='Val Acc')
+plt.title("Accuracy Trend"); plt.legend()
+
+plt.subplot(1,2,2)
+plt.plot(history.history['loss'], label='Train Loss')
+plt.plot(history.history['val_loss'], label='Val Loss')
+plt.title("Loss Trend"); plt.legend()
+plt.show()
+val_gen.reset()
+preds = model.predict(val_gen)
+y_true = val_gen.classes
+y_pred = np.argmax(preds, axis=1)
+
+print("\n📊 Classification Report:")
+print(classification_report(y_true, y_pred, target_names=CLASS_NAMES))
+
+cm = confusion_matrix(y_true, y_pred)
+sns.heatmap(cm, annot=True, fmt='d', cmap="Blues",
+            xticklabels=CLASS_NAMES, yticklabels=CLASS_NAMES)
+plt.title("Confusion Matrix"); plt.xlabel("Predicted"); plt.ylabel("True"); plt.show()
+from tensorflow.keras.preprocessing import image
+print("\n📸 Upload a kidney image to test the model:")
+uploaded = files.upload()   
+test_img_name = list(uploaded.keys())[0]
+test_img_path = test_img_name
+img = image.load_img(test_img_path, target_size=(IMG_SIZE, IMG_SIZE))
+img_array = image.img_to_array(img) / 255.0
+img_input = np.expand_dims(img_array, axis=0)
+pred = model.predict(img_input)[0]
+predicted_class = CLASS_NAMES[np.argmax(pred)]
+plt.figure(figsize=(8,4))
+plt.subplot(1,2,1)
+plt.imshow(img_array)
+plt.axis('off')
+plt.title(f"Predicted: {predicted_class}", color='green')
+
+plt.subplot(1,2,2)
+sns.barplot(x=CLASS_NAMES, y=pred*100, palette="viridis")
+plt.title("Prediction Probabilities (%)"); plt.ylim(0,100)
+plt.tight_layout(); plt.show()
+
+print(f"✅ Predicted Class: {predicted_class}")
+print(dict(zip(CLASS_NAMES, np.round(pred*100,2))))
